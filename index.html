@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="description" content="Goal-2027: goals, daily planner and private introspection diary.">
+  <title>Goal-2027</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Goal-2027">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="app"></main>
+  <nav id="nav" hidden>
+    <a href="#today"><span>☀️</span>Today</a>
+    <a href="#calendar"><span>📅</span>Calendar</a>
+    <a href="#goals"><span>🎯</span>Goals</a>
+    <a href="#diary"><span>📔</span>Diary</a>
+    <a href="#settings"><span>⚙️</span>More</a>
+  </nav>
+  <dialog id="sheet"></dialog>
+  <div id="toast" role="status"></div>
+  <script src="config.js"></script>
+  <script src="store.js"></script>
+  <script src="cloud.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
