@@ -432,7 +432,7 @@ function installButton() {
   return installPrompt ? '<button type="button" class="btn primary wide" data-act="install">📲 Install app</button>' : '';
 }
 
-const VIEWS = { today: viewToday, calendar: viewCalendar, goals: viewGoals, diary: viewDiary, settings: viewSettings };
+const VIEWS = { today: viewToday, calendar: viewCalendar, goals: viewGoals, stats: viewStats, diary: viewDiary, settings: viewSettings };
 let lastView;
 function render() {
   if (!user) return;
@@ -581,6 +581,7 @@ function progressSheet(g) {
   $('#progressForm').onsubmit = e => {
     e.preventDefault();
     g.current = Number(new FormData(e.target).get('current')) || 0;
+    (g.log ||= {})[today()] = g.current;
     if (g.current >= g.target) toast('Target reached. Mark it achieved! 🎉');
     save(); sheet.close(); render();
   };
@@ -629,6 +630,7 @@ function clean(d) {
     id: id(g.id), title: str(g.title, 100), type: GOAL_TYPES[g.type] ? g.type : 'other', why: str(g.why, 500),
     unit: str(g.unit, 12), target: Number(g.target) || 0, current: Number(g.current) || 0, achieved: !!g.achieved,
     start: g.start, end: g.end,
+    log: Object.fromEntries(Object.entries(g.log || {}).filter(([k, v]) => date(k) && Number.isFinite(v))),
     images: (Array.isArray(g.images) ? g.images : []).filter(s => typeof s === 'string' && s.startsWith('data:image/')).slice(0, 6)
   }));
   out.items = (Array.isArray(d.items) ? d.items : []).filter(i => i && date(i.date)).map(i => ({

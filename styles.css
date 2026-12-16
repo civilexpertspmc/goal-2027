@@ -81,3 +81,30 @@ dialog::backdrop { background:rgba(0,0,0,.55); }
 img.full { width:100%; border-radius:12px; }
 #toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#111; color:#fff; padding:10px 16px; border-radius:20px; opacity:0; pointer-events:none; transition:opacity .25s; width:max-content; max-width:90%; text-align:center; z-index:10; }
 #toast.show { opacity:1; }
+
+/* Dashboard */
+:root { --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --rest:#dcdbe8; }
+@media (prefers-color-scheme: dark) { :root { --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --rest:#3d3b55; } }
+.ranges { display:flex; gap:8px; margin-bottom:12px; } .ranges .btn { flex:1; }
+.tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+.tile { margin:0; } .tile b { display:block; font-size:1.7rem; } .tile span { color:var(--muted); font-size:.85rem; }
+article.card > h3 { margin-bottom:10px; }
+.pie { display:flex; align-items:center; gap:14px; flex-wrap:wrap; justify-content:center; }
+.pie svg { width:150px; height:150px; flex:none; }
+.slice { stroke:var(--card); stroke-width:2; }
+.centre { font-size:24px; font-weight:700; fill:var(--text); }
+.legend { flex:1; min-width:210px; font-size:.82rem; }
+.legend li { display:flex; align-items:center; gap:7px; padding:2px 0; } .legend li span { flex:1; }
+.legend i { width:10px; height:10px; border-radius:3px; flex:none; }
+.legend.inline { display:flex; gap:14px; margin-bottom:8px; }
+.chart { display:block; width:100%; }
+.chart text { font-size:10px; fill:var(--muted); }
+.chart .grid { stroke:var(--line); stroke-width:1; }
+.chart .rest { fill:var(--rest); } .chart .doneBar { fill:var(--s1); stroke:var(--card); stroke-width:1; }
+.chart .trend { fill:none; stroke:var(--s1); stroke-width:2; stroke-linejoin:round; }
+.chart .dot { fill:var(--s1); stroke:var(--card); stroke-width:2; }
+.goalstat + .goalstat { border-top:1px solid var(--line); margin-top:14px; padding-top:14px; }
+.statline { display:flex; justify-content:space-between; gap:10px; }
+summary { cursor:pointer; }
+table { width:100%; border-collapse:collapse; margin-top:10px; font-size:.85rem; font-variant-numeric:tabular-nums; }
+th, td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); }

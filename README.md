@@ -13,6 +13,7 @@ Goals, daily planner and private introspection diary, as an installable phone ap
 - Up to 5 running goals (30–365 days) with targets, progress and pictures
 - Daily page with a theme, goal actions, time slots, meetings, meditation, exercise, repeats
 - Tick off completed tasks, streaks, month calendar
+- Dashboard: completion donut, daily bars, effort pie chart, goal and mood trends
 - Diary: mood, feelings, thoughts and day review
 - Works offline; backup and restore
 

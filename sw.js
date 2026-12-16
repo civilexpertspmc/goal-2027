@@ -1,6 +1,6 @@
 // Network first, so updates arrive; cached copy when offline.
-const CACHE = 'goal2027-v1';
-const FILES = ['./', 'index.html', 'styles.css', 'config.js', 'store.js', 'cloud.js', 'app.js', 'manifest.webmanifest',
+const CACHE = 'goal2027-v2';
+const FILES = ['./', 'index.html', 'styles.css', 'config.js', 'store.js', 'cloud.js', 'app.js', 'dashboard.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
