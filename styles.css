@@ -108,3 +108,14 @@ article.card > h3 { margin-bottom:10px; }
 summary { cursor:pointer; }
 table { width:100%; border-collapse:collapse; margin-top:10px; font-size:.85rem; font-variant-numeric:tabular-nums; }
 th, td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); }
+
+/* Upgrade: quick add, pace, steps, chips */
+.quickplan { display:flex; gap:8px; align-items:center; padding:10px; } .quickplan input { margin:0; } .quickplan input[type=time] { width:104px; flex:none; } .quickplan .btn { flex:none; }
+.missed li { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0; } .missed li span { flex:1; overflow-wrap:anywhere; } .missed h3 { margin-bottom:6px; }
+.pace { font-size:.85rem; font-weight:600; margin:2px 0 8px; } .pace.ok { color:var(--ok); } .pace.some { color:#b45309; } .pace.late { color:var(--danger); } .pace.wait { color:var(--muted); }
+.steps li { display:flex; align-items:center; gap:10px; padding:5px 0; } .steps .struck { text-decoration:line-through; color:var(--muted); }
+.check.sm { width:26px; height:26px; font-size:.8rem; } .check.on { background:var(--ok); border-color:var(--ok); color:var(--card); }
+.history li { display:flex; justify-content:space-between; padding:3px 0; font-size:.85rem; } .history { margin-top:6px; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; margin:-4px 0 12px; } .chips .btn { flex:1; min-height:36px; padding:6px 8px; font-size:.85rem; }
+#diarySearch { margin-bottom:10px; }
+li[hidden] { display:none; }

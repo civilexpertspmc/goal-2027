@@ -157,7 +157,27 @@ function streak() {
 function goalProgress(g) {
   if (g.achieved) return 100;
   if (g.target > 0) return Math.min(100, Math.round(g.current / g.target * 100));
+  if (g.steps?.length) return Math.round(g.steps.filter(s => s.done).length / g.steps.length * 100);
   return Math.min(100, Math.max(0, Math.round(daysBetween(g.start, today()) / Math.max(1, daysBetween(g.start, g.end)) * 100)));
+}
+// Tells the user, in plain words, whether a goal is on pace.
+function pace(g) {
+  if (g.achieved) return null;
+  const total = daysBetween(g.start, g.end) + 1, left = daysBetween(today(), g.end);
+  if (today() < g.start) return { cls: 'wait', text: `Starts in ${daysBetween(today(), g.start)} days` };
+  if (left < 0) return { cls: 'late', text: 'Time is over. Mark it achieved or extend it.' };
+  const elapsed = Math.min(total, daysBetween(g.start, today()) + 1);
+  let ratio, extra = '';
+  if (g.target > 0) {
+    const expected = g.target * elapsed / total;
+    ratio = g.current / expected;
+    const need = (g.target - g.current) / Math.max(1, left + 1);
+    extra = g.current >= g.target ? ' · Target reached' : ` · Need about ${Math.round(need * 10) / 10} ${g.unit || ''}/day`;
+  } else if (g.steps?.length) {
+    ratio = (g.steps.filter(s => s.done).length / g.steps.length) / (elapsed / total);
+  } else return null;
+  const text = ratio >= 0.95 ? 'On track' : ratio >= 0.6 ? 'Slightly behind' : 'Behind. Time to catch up';
+  return { cls: ratio >= 0.95 ? 'ok' : ratio >= 0.6 ? 'some' : 'late', text: text + extra };
 }
 const activeGoals = () => data.goals.filter(g => !g.achieved);
 
@@ -303,7 +323,13 @@ function itemRow(i) {
   return `<li class="item ${done ? 'done' : ''}">
     <button class="check" data-toggle="${esc(i.id)}" aria-label="${done ? 'Mark not done' : 'Mark done'}">${done ? '✓' : ''}</button>
     <button class="body" data-edit="${esc(i.id)}"><span>${esc(i.title)}</span>
-      <small>${esc(time)}${icon} ${label}${i.repeat !== 'none' ? ' · 🔁' : ''}</small></button></li>`;
+      <small>${esc(time)}${icon} ${label}${i.repeat !== 'none' ? ' · 🔁' : ''}${i.notes ? ' · 📝' : ''}</small></button></li>`;
+}
+
+// Things planned yesterday that were never ticked off, offered once on today's page.
+function missedYesterday() {
+  const y = addDays(today(), -1);
+  return itemsOn(y).filter(i => !isDone(i, y));
 }
 
 function viewToday() {
@@ -325,6 +351,13 @@ function viewToday() {
       <p>${s.total ? `${s.done} of ${s.total} completed (${pct}%)` : 'Nothing planned yet'}</p>
     </header>
     ${weekStrip()}
+    <form class="card quickplan" data-quickplan>
+      <input name="title" maxlength="120" placeholder="Quick add: what will you do ${selected === today() ? 'today' : 'on this day'}?" required>
+      <input name="start" type="time" aria-label="Time (optional)">
+      <button class="btn primary">Add</button>
+    </form>
+    ${selected === today() && missedYesterday().length ? `<div class="card missed"><h3>↩️ Not finished yesterday</h3><ul>${missedYesterday().map(i =>
+      `<li><span>${esc(i.title)}</span><button class="btn" data-carry="${esc(i.id)}">Move to today</button></li>`).join('')}</ul></div>` : ''}
     <h2 class="section">🎯 Today's goals & actions</h2>
     ${goals.map((g, n) => `
       <article class="card goalday">
@@ -370,9 +403,13 @@ function goalCard(g) {
     ${g.why ? `<p>${esc(g.why)}</p>` : ''}
     ${g.images.length ? `<div class="photos">${g.images.map((src, i) => `<img src="${esc(src)}" alt="Goal picture ${i + 1}" data-zoom>`).join('')}</div>` : ''}
     <div class="bar"><i style="width:${pct}%"></i></div>
-    <p class="small">${g.target > 0 ? `${esc(g.current)} / ${esc(g.target)} ${esc(g.unit)} (${pct}%)` : g.achieved ? '100%' : `${pct}% of time used`}</p>
+    <p class="small">${g.target > 0 ? `${esc(g.current)} / ${esc(g.target)} ${esc(g.unit)} (${pct}%)` : g.achieved ? '100%' : g.steps?.length ? `${pct}% of steps done` : `${pct}% of time used`}</p>
+    ${pace(g) ? `<p class="pace ${pace(g).cls}">${esc(pace(g).text)}</p>` : ''}
+    ${g.steps?.length ? `<ul class="steps">${g.steps.map((s, n) => `<li><button class="check sm ${s.done ? 'on' : ''}" data-step="${esc(g.id)}:${n}" aria-label="Toggle step">${s.done ? '✓' : ''}</button><span class="${s.done ? 'struck' : ''}">${esc(s.t)}</span></li>`).join('')}</ul>` : ''}
+    ${Object.keys(g.log || {}).length ? `<details><summary class="small">Progress history</summary><ul class="history">${Object.entries(g.log).sort().reverse().slice(0, 15).map(([d, v]) =>
+      `<li><span>${esc(fmt(d, { day: 'numeric', month: 'short' }))}</span><b>${esc(v)} ${esc(g.unit)}</b></li>`).join('')}</ul></details>` : ''}
     <div class="row">
-      ${g.target > 0 && !g.achieved ? `<button class="btn" data-progress="${esc(g.id)}">Update progress</button>` : ''}
+      ${g.target > 0 && !g.achieved ? `<button class="btn" data-bump="${esc(g.id)}:1">＋1</button><button class="btn" data-progress="${esc(g.id)}">Update progress</button>` : ''}
       <button class="btn ${g.achieved ? '' : 'primary'}" data-achieve="${esc(g.id)}">${g.achieved ? 'Reopen' : 'Mark achieved'}</button>
     </div></article>`;
 }
@@ -403,9 +440,11 @@ function viewDiary() {
       ${area('tomorrow', 'What will you do better tomorrow?', 'Tomorrow I will…')}
       <p class="muted small" id="saved">Saves automatically as you write.</p>
     </form>
-    ${past.length ? `<h2 class="section">Past reflections</h2><ul class="card">${past.map(d => {
+    ${past.length ? `<h2 class="section">Past reflections (${past.length})</h2>
+      <input id="diarySearch" type="search" placeholder="Search your reflections…" aria-label="Search reflections">
+      <ul class="card" id="pastList">${past.map(d => {
       const x = data.diary[d];
-      return `<li><button class="entry" data-day="${esc(d)}"><b>${MOODS[x.mood] || '📔'} ${esc(fmt(d, { day: 'numeric', month: 'short', year: 'numeric' }))}</b>
+      return `<li data-text="${esc(Object.values(x).join(' ').toLowerCase())}"><button class="entry" data-day="${esc(d)}"><b>${MOODS[x.mood] || '📔'} ${esc(fmt(d, { day: 'numeric', month: 'short', year: 'numeric' }))}</b>
         <small>${esc((x.day || x.think || x.feel || x.grateful || x.tomorrow || '').slice(0, 90))}</small></button></li>`;
     }).join('')}</ul>` : ''}`;
 }
@@ -463,8 +502,10 @@ function itemSheet(item) {
       <label>To<input type="time" name="end" value="${esc(i.end)}"></label></div>
     <label>Repeat<select name="repeat">${options(REPEATS, i.repeat)}</select></label>
     <label>For goal<select name="goalId"><option value="">No goal</option>${goals.map(g => `<option value="${esc(g.id)}" ${g.id === i.goalId ? 'selected' : ''}>${esc(g.title)}</option>`).join('')}</select></label>
+    <label>Notes (optional)<textarea name="notes" rows="2" maxlength="500" placeholder="Details, place, link…">${esc(i.notes || '')}</textarea></label>
     ${item && item.repeat !== 'none' ? '<p class="muted small">Saving changes every day of this repeating item.</p>' : ''}
     <button class="btn primary wide">Save</button>
+    ${item && item.repeat === 'none' ? '<button type="button" class="btn wide" data-tomorrow>Move to tomorrow</button>' : ''}
     ${item ? (item.repeat !== 'none' ? '<button type="button" class="btn wide" data-skip>Remove only this day</button>' : '') +
       `<button type="button" class="btn danger wide" data-delete>${item.repeat !== 'none' ? 'Delete every day' : 'Delete'}</button>` : ''}
   </form>`);
@@ -482,6 +523,11 @@ function itemSheet(item) {
     else data.items.push({ id: uid(), date: selected, done: [], skip: [], ...v });
     save(); sheet.close(); render();
   };
+  form.querySelector('[data-tomorrow]')?.addEventListener('click', () => {
+    item.date = addDays(item.date, 1);
+    item.done = [];
+    save(); sheet.close(); render(); toast('Moved to tomorrow.');
+  });
   form.querySelector('[data-skip]')?.addEventListener('click', () => {
     (item.skip ||= []).push(selected);
     item.done = item.done.filter(d => d !== selected);
@@ -525,6 +571,8 @@ function goalSheet(goal) {
       <label>Unit<input name="unit" maxlength="12" placeholder="pages, ₹, km" value="${esc(g.unit)}"></label></div>
     <div class="row"><label>Start date<input name="start" type="date" required value="${esc(g.start)}"></label>
       <label>Days (30–365)<input name="days" type="number" min="30" max="365" required inputmode="numeric" value="${days}"></label></div>
+    <div class="chips">${[30, 90, 180, 365].map(n => `<button type="button" class="btn" data-days="${n}">${n} days</button>`).join('')}</div>
+    <label>Steps to reach it (one per line, optional)<textarea name="steps" rows="3" maxlength="800" placeholder="Buy the book&#10;Read 10 pages a day&#10;Finish the last chapter">${esc((g.steps || []).map(s => s.t).join('\n'))}</textarea></label>
     <label class="btn wide filebtn">🖼️ Add pictures<input type="file" accept="image/*" multiple id="pics" hidden></label>
     <div class="photos" id="previews"></div>
     <button class="btn primary wide">Save goal</button>
@@ -532,6 +580,10 @@ function goalSheet(goal) {
   </form>`);
 
   const form = $('#goalForm');
+  form.querySelector('.chips').onclick = e => {
+    const b = e.target.closest('[data-days]');
+    if (b) form.elements.days.value = b.dataset.days;
+  };
   const kind = form.elements.type;
   [...kind.options].forEach(o => { o.textContent = `${GOAL_TYPES[o.value]} ${o.value}`; });
   const preview = () => {
@@ -557,7 +609,9 @@ function goalSheet(goal) {
     if (!f.title.trim()) return;
     const v = {
       title: f.title.trim(), type: f.type, why: f.why.trim(), unit: f.unit.trim(), target: Number(f.target) || 0,
-      start: f.start, end: addDays(f.start, Number(f.days) - 1), images
+      start: f.start, end: addDays(f.start, Number(f.days) - 1), images,
+      steps: f.steps.split('\n').map(t => t.trim()).filter(Boolean).slice(0, 15)
+        .map(t => ({ t: t.slice(0, 80), done: !!goal?.steps?.find(s => s.t === t.slice(0, 80))?.done }))
     };
     if (goal) {
       Object.assign(goal, v);
@@ -631,12 +685,13 @@ function clean(d) {
     unit: str(g.unit, 12), target: Number(g.target) || 0, current: Number(g.current) || 0, achieved: !!g.achieved,
     start: g.start, end: g.end,
     log: Object.fromEntries(Object.entries(g.log || {}).filter(([k, v]) => date(k) && Number.isFinite(v))),
-    images: (Array.isArray(g.images) ? g.images : []).filter(s => typeof s === 'string' && s.startsWith('data:image/')).slice(0, 6)
+    images: (Array.isArray(g.images) ? g.images : []).filter(s => typeof s === 'string' && s.startsWith('data:image/')).slice(0, 6),
+    steps: (Array.isArray(g.steps) ? g.steps : []).filter(s => s && typeof s.t === 'string').slice(0, 15).map(s => ({ t: str(s.t, 80), done: !!s.done }))
   }));
   out.items = (Array.isArray(d.items) ? d.items : []).filter(i => i && date(i.date)).map(i => ({
     id: id(i.id), title: str(i.title, 120), cat: CATS[i.cat] ? i.cat : 'other', repeat: REPEATS[i.repeat] ? i.repeat : 'none',
     date: i.date, until: date(i.until), start: time(i.start), end: time(i.end), goalId: id(i.goalId),
-    done: dates(i.done), skip: dates(i.skip)
+    done: dates(i.done), skip: dates(i.skip), notes: str(i.notes, 500)
   }));
   for (const [k, e] of Object.entries(d.diary || {})) {
     if (date(k) && e) out.diary[k] = {
@@ -739,6 +794,28 @@ document.addEventListener('click', async e => {
     }
     save(); render();
   }
+  else if (d.step) {
+    const [id, n] = d.step.split(':'), g = data.goals.find(x => x.id === id);
+    g.steps[n].done = !g.steps[n].done;
+    if (g.steps.every(s => s.done) && !g.target) toast('All steps done. Mark the goal achieved! 🎉');
+    save(); render();
+  }
+  else if (d.bump) {
+    const g = data.goals.find(x => x.id === d.bump.split(':')[0]);
+    g.current = Math.round((g.current + 1) * 1000) / 1000;
+    (g.log ||= {})[today()] = g.current;
+    if (g.current >= g.target) toast('Target reached. Mark it achieved! 🎉');
+    save(); render();
+  }
+  else if (d.carry) {
+    const item = data.items.find(i => i.id === d.carry), y = addDays(today(), -1);
+    if (item.repeat === 'none') item.date = today();
+    else {
+      (item.skip ||= []).push(y);
+      data.items.push({ ...item, id: uid(), date: today(), repeat: 'none', until: '', done: [], skip: [] });
+    }
+    save(); render(); toast('Moved to today.');
+  }
   else if (d.edit) itemSheet(data.items.find(i => i.id === d.edit));
   else if ('newitem' in d) itemSheet();
   else if ('newgoal' in d) goalSheet();
@@ -771,6 +848,14 @@ document.addEventListener('click', async e => {
 });
 
 document.addEventListener('submit', e => {
+  if ('quickplan' in e.target.dataset) {
+    e.preventDefault();
+    const f = new FormData(e.target), title = f.get('title').trim();
+    if (!title) return;
+    data.items.push({ id: uid(), date: selected, title, cat: 'plan', goalId: '', repeat: 'none', until: '', start: f.get('start') || '', end: '', done: [], skip: [], notes: '' });
+    save(); render(); toast('Added ✓');
+    return;
+  }
   const goalId = e.target.dataset.quick;
   if (!goalId) return;
   e.preventDefault();
@@ -782,6 +867,11 @@ document.addEventListener('submit', e => {
 
 document.addEventListener('input', e => {
   if (!user) return;
+  if (e.target.id === 'diarySearch') {
+    const q = e.target.value.trim().toLowerCase();
+    document.querySelectorAll('#pastList li').forEach(li => { li.hidden = !!q && !li.dataset.text.includes(q); });
+    return;
+  }
   if (e.target.id === 'theme') {
     const v = e.target.value.trim();
     if (v) data.themes[selected] = v; else delete data.themes[selected];
