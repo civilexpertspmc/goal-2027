@@ -89,8 +89,8 @@ function goalChart(g) {
         max, [[0, '0'], [max, max >= 10000 ? Math.round(max / 1000) + 'k' : max]], [short(first), short(last)], `${g.title} progress over time`);
     } else trend = '<p class="muted small">Tap “Update progress” in Goals to start this trend line.</p>';
   }
-  return `<div class="goalstat"><div class="statline"><span>${GOAL_TYPES[g.type] || '⭐'} ${esc(g.title)}</span><b>${g.target > 0 || g.achieved ? pct + '%' : '—'}</b></div>
-    ${g.target > 0 || g.achieved ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+  return `<div class="goalstat"><div class="statline"><span>${AREAS[g.area]?.[0] || GOAL_TYPES[g.type] || '⭐'} ${esc(g.title)}</span><b>${g.target > 0 || g.achieved || g.tracks?.length ? pct + '%' : '—'}</b></div>
+    ${g.target > 0 || g.achieved || g.tracks?.length ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
     <p class="muted small">${g.target > 0 ? `${esc(g.current)} of ${esc(g.target)} ${esc(g.unit)} · ` : ''}${actions} actions done · ${used}% of time used</p>${trend}</div>`;
 }
 

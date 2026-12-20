@@ -129,3 +129,7 @@ li[hidden] { display:none; }
 .track .history li { display:block; border-bottom:1px solid var(--line); padding:6px 0; } .track .history small { display:block; white-space:pre-wrap; }
 .goal .slot { margin:4px 0 12px; padding:10px; }
 .check.on { background:var(--ok); border-color:var(--ok); color:var(--card); }
+.unset { color:#b45309; font-weight:600; }
+.area { border-width:2px; }
+.area h3 { font-size:1.1rem; }
+.section .pill { font-size:.8rem; font-weight:400; margin-left:6px; }

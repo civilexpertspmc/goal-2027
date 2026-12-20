@@ -100,6 +100,7 @@ async function adopt(res, email, m) {
   const doc = await Cloud.unpack(res.doc, { email, token: m.token }, data);
   if (user !== email) return;
   data = clean(doc);
+  ensureAreas();
   m.rev = res.rev;
   m.dirty = false;
   await Store.set('data:' + email, data);
@@ -150,6 +151,7 @@ async function openData(email) {
   data = { ...blank(), ...(await Store.get('data:' + email)) };
   data.goals.forEach(g => { g.tracks ||= []; });
   meta = Cloud.on ? { token: '', rev: 0, dirty: false, uploaded: [], ...(await Store.get('sync:' + email)) } : null;
+  if (ensureAreas()) save();
 }
 
 /* ---------- planner logic ---------- */
@@ -242,6 +244,7 @@ function trackCard(g, t) {
       <span class="row"><button class="btn primary" data-log="${esc(t.id)}">Log</button><button class="btn" data-edittrack="${esc(t.id)}" aria-label="Edit">✎</button></span></div>
     ${t.detail ? `<p class="small muted">🎯 ${esc(t.detail)}</p>` : ''}
     <div class="bar"><i style="width:${pct}%"></i></div>
+    ${!t.detail && !t.daily && !t.target && !t.money && !t.logs.length ? '<p class="small unset">⚠️ Goal not written yet. Tap ✎ and write what your goal is here.</p>' : ''}
     <p class="small">${lines.map(esc).join(' · ') || 'Tap Log to record your first entry.'}${st ? ` · 🔥 ${st} day${st > 1 ? 's' : ''}` : ''}</p>
     ${t.logs.length ? `<details><summary class="small">Journal & history (${t.logs.length})</summary><ul class="history">${[...t.logs].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20).map(l =>
       `<li><div><b>${esc(fmt(l.d, { day: 'numeric', month: 'short' }))}</b> · ${esc(val(l.v, t.unit))}${l.amt ? ' · ' + money(l.amt) : ''}${l.note ? `<br><small class="muted">${esc(l.note)}</small>` : ''}</div></li>`).join('')}</ul></details>` : ''}
@@ -257,6 +260,22 @@ function dailyRows(g) {
 }
 
 const activeGoals = () => data.goals.filter(g => !g.achieved);
+const plainGoals = () => data.goals.filter(g => !g.achieved && !g.area);
+
+// The three main life areas always exist, so the user never has to create them.
+function ensureAreas() {
+  let changed = false;
+  for (const a of ['personal', 'finance', 'skill']) {
+    if (data.goals.some(g => g.area === a)) continue;
+    const tracks = a !== 'personal' ? [] : ['exercise', 'diet', 'book', 'meditation'].map(k =>
+      ({ id: uid(), kind: k, title: KINDS[k][1], detail: '', unit: KINDS[k][2], daily: 0, target: 0, money: 0, logs: [] }));
+    data.goals.push({ id: uid(), title: AREAS[a][1], type: 'other', area: a, tracks, why: '', target: 0, current: 0,
+      unit: a === 'finance' ? '₹' : '', achieved: false, start: today(), end: addDays(today(), 364), images: [], steps: [], log: {} });
+    changed = true;
+  }
+  return changed;
+}
+const AREA_ORDER = ['personal', 'finance', 'skill'];
 
 /* ---------- login ---------- */
 const getAccounts = async () => (await Store.get('accounts')) || {};
@@ -416,7 +435,7 @@ function viewToday() {
   const goals = activeGoals().filter(g => g.start <= selected && selected <= g.end);
   const goalIds = new Set(goals.map(g => g.id));
   const others = items.filter(i => !goalIds.has(i.goalId));
-  const free = MAX_GOALS - activeGoals().length;
+  const free = MAX_GOALS - plainGoals().length;
   const entry = data.diary[selected];
 
   return `
@@ -494,11 +513,35 @@ function goalCard(g) {
     </div></article>`;
 }
 
+function areaCard(g) {
+  const [icon, label, noun, addText] = AREAS[g.area];
+  const pct = goalProgress(g);
+  let intro = '';
+  if (g.area === 'personal') intro = 'Every habit has its own goal. Tap ✎ to write what the goal is (for example "10 pages a day" or "20 minutes"), then tap Log every day and write what you learnt.';
+  if (g.area === 'finance') intro = g.target > 0
+    ? `Main target ${money(g.target)}. Earned so far ${money(g.current)} (${Math.min(100, Math.round(g.current / g.target * 100))}%).`
+    : 'Tap Edit and set your main money target (for example ₹5 Cr). Then add micro targets under it.';
+  if (g.area === 'skill') intro = 'Add each skill you want to master. Set the hours you will give it, and log what you learnt every day.';
+  const p = g.area === 'finance' ? pace(g) : null;
+  return `<article class="card goal area" id="area-${g.area}">
+    <div class="sectionhead"><h3>${icon} ${esc(label)}</h3><button class="btn" data-editgoal="${esc(g.id)}">Edit</button></div>
+    <p class="small muted">${esc(intro)}</p>
+    ${g.area === 'finance' && g.target > 0 ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+    ${p ? `<p class="pace ${p.cls}">${esc(p.text)}</p>` : ''}
+    ${g.why ? `<p class="small">${esc(g.why)}</p>` : ''}
+    ${g.tracks.map(t => trackCard(g, t)).join('') || `<p class="empty">Nothing added yet.</p>`}
+    <button class="slot" data-newtrack="${esc(g.id)}">＋ ${esc(addText)}</button>
+  </article>`;
+}
+
 function viewGoals() {
-  const active = activeGoals(), done = data.goals.filter(g => g.achieved);
-  return `<header class="top"><h1>My goals</h1><span class="pill">${active.length} / ${MAX_GOALS}</span></header>
-    ${active.map(goalCard).join('') || '<p class="empty">Set your first goal: finish a book, buy a vehicle, earn an amount…</p>'}
-    ${active.length < MAX_GOALS ? '<button class="slot" data-newgoal>＋ Add a goal</button>' : ''}
+  const areas = AREA_ORDER.map(a => data.goals.find(g => g.area === a)).filter(Boolean);
+  const plain = plainGoals(), done = data.goals.filter(g => g.achieved && !g.area);
+  return `<header class="top"><h1>My goals</h1></header>
+    ${areas.map(areaCard).join('')}
+    <h2 class="section">Other goals <span class="pill">${plain.length} / ${MAX_GOALS}</span></h2>
+    ${plain.map(goalCard).join('') || '<p class="empty">Any other goal you want to track: buy a vehicle, finish a course…</p>'}
+    ${plain.length < MAX_GOALS ? '<button class="slot" data-newgoal>＋ Add another goal</button>' : ''}
     ${done.length ? `<h2 class="section">🏆 Achieved</h2>${done.map(goalCard).join('')}` : ''}`;
 }
 
@@ -639,26 +682,28 @@ function shrink(file) {
 }
 
 function goalSheet(goal) {
-  if (!goal && activeGoals().length >= MAX_GOALS) return toast(`You can run up to ${MAX_GOALS} goals at a time.`);
+  if (!goal && plainGoals().length >= MAX_GOALS) return toast(`You can run up to ${MAX_GOALS} goals at a time.`);
   const g = goal || { title: '', type: 'other', area: '', tracks: [], why: '', target: '', current: 0, unit: '', start: today(), end: addDays(today(), 89), images: [] };
+  const a = g.area;
   let images = [...g.images];
   const days = daysBetween(g.start, g.end) + 1;
   openSheet(`<form id="goalForm">${sheetHead(goal ? 'Edit goal' : 'New goal')}
-    <label>My goal<input name="title" required maxlength="100" placeholder="e.g. Complete this book" value="${esc(g.title)}"></label>
-    <label>Goal area<select name="area"><option value="">Simple goal (no micro targets)</option>${options(AREAS, g.area, v => v[0] + ' ' + v[1])}</select></label>
-    <p class="muted small">Personal development: exercise, diet, books, meditation. Finance: money target with projects and clients. Skill development: master a skill. After saving you add micro targets inside the goal.</p>
-    <label>Kind<select name="type">${options(GOAL_TYPES, g.type, v => v)}</select></label>
-    <label>Why does it matter?<textarea name="why" rows="2" maxlength="500">${esc(g.why)}</textarea></label>
-    <div class="row"><label>Target number<input name="target" type="number" min="0" step="any" inputmode="decimal" placeholder="300" value="${esc(g.target || '')}"></label>
-      <label>Unit<input name="unit" maxlength="12" placeholder="pages, ₹, km" value="${esc(g.unit)}"></label></div>
+    <label>${a ? 'Name' : 'My goal'}<input name="title" required maxlength="100" placeholder="e.g. Complete this book" value="${esc(g.title)}"></label>
+    <input type="hidden" name="area" value="${esc(g.area || '')}">
+    ${a ? '' : `<label>Kind<select name="type">${options(GOAL_TYPES, g.type, v => v)}</select></label>`}
+    <label>${a ? 'Why does this matter to you?' : 'Why does it matter?'}<textarea name="why" rows="2" maxlength="500">${esc(g.why)}</textarea></label>
+    ${a === 'finance' ? `<label>Main money target (₹)<input name="target" type="number" min="0" step="any" inputmode="decimal" placeholder="50000000 (= 5 Cr)" value="${esc(g.target || '')}"></label><input type="hidden" name="unit" value="₹">`
+      : a ? '<input type="hidden" name="target" value="0"><input type="hidden" name="unit" value="">'
+      : `<div class="row"><label>Target number<input name="target" type="number" min="0" step="any" inputmode="decimal" placeholder="300" value="${esc(g.target || '')}"></label>
+      <label>Unit<input name="unit" maxlength="12" placeholder="pages, ₹, km" value="${esc(g.unit)}"></label></div>`}
     <div class="row"><label>Start date<input name="start" type="date" required value="${esc(g.start)}"></label>
       <label>Days (30–365)<input name="days" type="number" min="30" max="365" required inputmode="numeric" value="${days}"></label></div>
     <div class="chips">${[30, 90, 180, 365].map(n => `<button type="button" class="btn" data-days="${n}">${n} days</button>`).join('')}</div>
-    <label>Steps to reach it (one per line, optional)<textarea name="steps" rows="3" maxlength="800" placeholder="Buy the book&#10;Read 10 pages a day&#10;Finish the last chapter">${esc((g.steps || []).map(s => s.t).join('\n'))}</textarea></label>
+    ${a ? '<input type="hidden" name="steps" value="">' : `<label>Steps to reach it (one per line, optional)<textarea name="steps" rows="3" maxlength="800" placeholder="Buy the book&#10;Read 10 pages a day&#10;Finish the last chapter">${esc((g.steps || []).map(s => s.t).join('\n'))}</textarea></label>`}
     <label class="btn wide filebtn">🖼️ Add pictures<input type="file" accept="image/*" multiple id="pics" hidden></label>
     <div class="photos" id="previews"></div>
     <button class="btn primary wide">Save goal</button>
-    ${goal ? '<button type="button" class="btn danger wide" data-delete>Delete goal</button>' : ''}
+    ${goal && !a ? '<button type="button" class="btn danger wide" data-delete>Delete goal</button>' : ''}
   </form>`);
 
   const form = $('#goalForm');
@@ -667,7 +712,7 @@ function goalSheet(goal) {
     if (b) form.elements.days.value = b.dataset.days;
   };
   const kind = form.elements.type;
-  [...kind.options].forEach(o => { o.textContent = `${GOAL_TYPES[o.value]} ${o.value}`; });
+  if (kind) [...kind.options].forEach(o => { o.textContent = `${GOAL_TYPES[o.value]} ${o.value}`; });
   const preview = () => {
     $('#previews').innerHTML = images.map((src, i) =>
       `<button type="button" class="thumb" data-remove="${i}" aria-label="Remove picture ${i + 1}"><img src="${esc(src)}" alt=""><span>✕</span></button>`).join('');
@@ -690,7 +735,7 @@ function goalSheet(goal) {
     const f = Object.fromEntries(new FormData(form));
     if (!f.title.trim()) return;
     const v = {
-      title: f.title.trim(), type: f.type, area: f.area, tracks: goal?.tracks || [], why: f.why.trim(), unit: f.unit.trim(), target: Number(f.target) || 0,
+      title: f.title.trim(), type: f.type || 'other', area: f.area, tracks: goal?.tracks || [], why: f.why.trim(), unit: f.unit.trim(), target: Number(f.target) || 0,
       start: f.start, end: addDays(f.start, Number(f.days) - 1), images,
       steps: f.steps.split('\n').map(t => t.trim()).filter(Boolean).slice(0, 15)
         .map(t => ({ t: t.slice(0, 80), done: !!goal?.steps?.find(s => s.t === t.slice(0, 80))?.done }))
@@ -979,7 +1024,7 @@ document.addEventListener('click', async e => {
   else if (d.progress) progressSheet(data.goals.find(g => g.id === d.progress));
   else if (d.achieve) {
     const g = data.goals.find(x => x.id === d.achieve);
-    if (g.achieved && activeGoals().length >= MAX_GOALS) return toast(`Only ${MAX_GOALS} goals can run at once.`);
+    if (g.achieved && !g.area && plainGoals().length >= MAX_GOALS) return toast(`Only ${MAX_GOALS} goals can run at once.`);
     g.achieved = !g.achieved;
     if (g.achieved) toast('Congratulations! 🏆');
     save(); render();
