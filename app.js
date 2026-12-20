@@ -1127,7 +1127,23 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('online', sync);
 
 (async () => {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  if ('serviceWorker' in navigator) {
+    // Pick up new versions by themselves: check often, and reload once a new one takes over.
+    const hadWorker = !!navigator.serviceWorker.controller;
+    let updated = false;
+    const reloadIfIdle = () => { if (updated && !busy()) location.reload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadWorker) return;
+      updated = true;
+      reloadIfIdle();
+    });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) reloadIfIdle(); });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      const check = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+      setInterval(check, 10 * 60 * 1000);
+    });
+  }
   const email = sessionStorage.getItem('g27');
   if (email && (await getAccounts())[email]) { await openData(email); nav.hidden = false; render(); sync(); }
   else showAuth();
