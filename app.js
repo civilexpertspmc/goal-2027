@@ -26,6 +26,21 @@ const KINDS = {
   skill: ['🎯', 'Skill to master', 'hours', 'Skill (e.g. Communication)', 'What did you learn today? Remarks', 'skill'],
   custom: ['⭐', 'Custom target', '', 'Target name', 'Remarks for today', 'other']
 };
+// What each kind of micro target asks for. Only the fields that make sense are shown.
+const FORM = {
+  exercise:   { title: 'e.g. Morning run, Gym', daily: ['Minutes per day', '30'], target: ['Total minutes for the whole period (optional)', ''] },
+  diet:       { title: 'e.g. No sugar, no fried food', daily: ['Healthy meals per day', '3'], detail: 'Write your diet rules' },
+  book:       { title: 'e.g. Atomic Habits', daily: ['Pages per day', '10'], target: ['Total pages in the book', '300'] },
+  meditation: { title: 'e.g. Breath focus', daily: ['Minutes per day', '10'], target: ['Total minutes (optional)', ''] },
+  habit:      { title: 'Name of the habit', daily: ['Amount per day', ''], target: ['Total (optional)', ''], unit: true },
+  project:    { title: 'e.g. Construction projects', target: ['How many projects in total', '3'], money: ['Total money from all these projects (₹)', ''], deals: 'Project' },
+  client:     { title: 'e.g. DPC clients', target: ['How many clients in total', '10'], money: ['Total money from all these clients (₹)', ''], deals: 'Client' },
+  website:    { title: 'e.g. Website building', target: ['How many websites in total', '5'], money: ['Total money from all these websites (₹)', ''], deals: 'Website' },
+  income:     { title: 'e.g. Consulting, rent, trading', money: ['Money target for this (₹)', ''] },
+  skill:      { title: 'e.g. Communication', daily: ['Hours per day you will give it', '1'], target: ['Total hours to master it', '100'] },
+  custom:     { title: 'Name of the target', daily: ['Amount per day (optional)', ''], target: ['Total (optional)', ''], unit: true }
+};
+const DEAL_STATUS = { planned: 'Planned', doing: 'In progress', done: 'Completed', paid: 'Money received' };
 const kindsOf = area => Object.entries(KINDS).filter(([, k]) => k[5] === area || k[5] === 'other');
 const REPEATS = { none: 'Does not repeat', daily: 'Every day', weekdays: 'Monday to Friday', weekly: 'Every week' };
 const MOODS = ['😞', '😕', '😐', '🙂', '😄'];
@@ -213,9 +228,17 @@ const money = n => {
 const val = (n, unit) => unit === '₹' ? money(n) : `${Math.round(n * 100) / 100}${unit ? ' ' + unit : ''}`;
 const sumV = (t, d) => t.logs.filter(l => !d || l.d === d).reduce((s, l) => s + l.v, 0);
 const sumAmt = t => t.logs.reduce((s, l) => s + (l.amt || 0), 0);
+const isDeals = t => !!FORM[t.kind]?.deals;
+const dealsDone = t => (t.items || []).filter(d => d.status === 'done' || d.status === 'paid');
+const booked = t => dealsDone(t).reduce((n, d) => n + d.amount, 0);
+const received = t => (t.items || []).filter(d => d.status === 'paid').reduce((n, d) => n + d.amount, 0) + sumAmt(t);
 function trackPct(t) {
+  if (isDeals(t)) {
+    if (t.target > 0) return Math.min(100, Math.round(dealsDone(t).length / t.target * 100));
+    return t.money > 0 ? Math.min(100, Math.round(received(t) / t.money * 100)) : 0;
+  }
   if (t.target > 0) return Math.min(100, Math.round(sumV(t) / t.target * 100));
-  if (t.money > 0) return Math.min(100, Math.round(sumAmt(t) / t.money * 100));
+  if (t.money > 0) return Math.min(100, Math.round(received(t) / t.money * 100));
   return t.daily > 0 ? Math.min(100, Math.round(sumV(t, today()) / t.daily * 100)) : 0;
 }
 function trackStreak(t) {
@@ -226,28 +249,39 @@ function trackStreak(t) {
   return n;
 }
 function recount(g) {
-  if (g.area === 'finance' && g.tracks.length) g.current = g.tracks.reduce((s, t) => s + sumAmt(t), 0);
+  if (g.area === 'finance' && g.tracks.length) g.current = g.tracks.reduce((n, t) => n + received(t), 0);
 }
 const findTrack = id => {
   for (const g of data.goals) { const t = g.tracks?.find(x => x.id === id); if (t) return [g, t]; }
   return [];
 };
 function trackCard(g, t) {
-  const k = KINDS[t.kind] || KINDS.custom, pct = trackPct(t), tv = sumV(t, today());
+  const k = KINDS[t.kind] || KINDS.custom, f = FORM[t.kind] || FORM.custom, pct = trackPct(t), tv = sumV(t, today());
   const lines = [];
-  if (t.target > 0) lines.push(`${val(sumV(t), t.unit)} of ${val(t.target, t.unit)}`);
-  if (t.money > 0 || sumAmt(t)) lines.push(`Money: ${money(sumAmt(t))}${t.money > 0 ? ' of ' + money(t.money) : ''}`);
-  if (t.daily > 0) lines.push(`Today: ${val(tv, t.unit)} / ${val(t.daily, t.unit)} daily goal ${tv >= t.daily ? '✓' : ''}`);
+  if (isDeals(t)) {
+    if (t.target > 0) lines.push(`${dealsDone(t).length} of ${t.target} ${t.unit} completed`);
+    lines.push(`Completed value ${money(booked(t))}`, `Received ${money(received(t))}${t.money > 0 ? ' of ' + money(t.money) : ''}`);
+  } else {
+    if (t.target > 0) lines.push(`${val(sumV(t), t.unit)} of ${val(t.target, t.unit)}`);
+    if (t.money > 0 || sumAmt(t)) lines.push(`Money: ${money(received(t))}${t.money > 0 ? ' of ' + money(t.money) : ''}`);
+    if (t.daily > 0) lines.push(`Today: ${val(tv, t.unit)} / ${val(t.daily, t.unit)} daily goal ${tv >= t.daily ? '✓' : ''}`);
+  }
   const st = trackStreak(t);
+  const unset = !t.detail && !t.daily && !t.target && !t.money && !t.logs.length && !(t.items || []).length;
+  const deals = isDeals(t) ? `<ul class="deals">${(t.items || []).map(d =>
+    `<li><button class="chip st-${d.status}" data-cycle="${esc(t.id)}:${esc(d.id)}">${DEAL_STATUS[d.status]}</button>
+      <button class="body" data-deal="${esc(t.id)}:${esc(d.id)}"><span>${esc(d.name)}</span><small>${money(d.amount)}${d.note ? ' · ' + esc(d.note.slice(0, 40)) : ''}</small></button></li>`).join('')}</ul>
+    <button class="slot small" data-newdeal="${esc(t.id)}">＋ Add ${esc(f.deals.toLowerCase())}</button>` : '';
   return `<div class="track">
     <div class="sectionhead"><h4>${k[0]} ${esc(t.title)}</h4>
-      <span class="row"><button class="btn primary" data-log="${esc(t.id)}">Log</button><button class="btn" data-edittrack="${esc(t.id)}" aria-label="Edit">✎</button></span></div>
+      <span class="row"><button class="btn ${isDeals(t) ? '' : 'primary'}" data-log="${esc(t.id)}">${isDeals(t) ? 'Daily update' : 'Log'}</button><button class="btn" data-edittrack="${esc(t.id)}" aria-label="Edit">✎</button></span></div>
     ${t.detail ? `<p class="small muted">🎯 ${esc(t.detail)}</p>` : ''}
     <div class="bar"><i style="width:${pct}%"></i></div>
-    ${!t.detail && !t.daily && !t.target && !t.money && !t.logs.length ? '<p class="small unset">⚠️ Goal not written yet. Tap ✎ and write what your goal is here.</p>' : ''}
-    <p class="small">${lines.map(esc).join(' · ') || 'Tap Log to record your first entry.'}${st ? ` · 🔥 ${st} day${st > 1 ? 's' : ''}` : ''}</p>
+    ${unset ? '<p class="small unset">⚠️ Goal not written yet. Tap ✎ and fill it in.</p>' : ''}
+    <p class="small">${lines.map(esc).join(' · ') || (unset ? '' : 'Tap Log to record your first entry.')}${st ? ` · 🔥 ${st} day${st > 1 ? 's' : ''}` : ''}</p>
+    ${deals}
     ${t.logs.length ? `<details><summary class="small">Journal & history (${t.logs.length})</summary><ul class="history">${[...t.logs].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20).map(l =>
-      `<li><div><b>${esc(fmt(l.d, { day: 'numeric', month: 'short' }))}</b> · ${esc(val(l.v, t.unit))}${l.amt ? ' · ' + money(l.amt) : ''}${l.note ? `<br><small class="muted">${esc(l.note)}</small>` : ''}</div></li>`).join('')}</ul></details>` : ''}
+      `<li><div><b>${esc(fmt(l.d, { day: 'numeric', month: 'short' }))}</b>${isDeals(t) ? '' : ' · ' + esc(val(l.v, t.unit))}${l.amt ? ' · ' + money(l.amt) : ''}${l.note ? `<br><small class="muted">${esc(l.note)}</small>` : ''}</div></li>`).join('')}</ul></details>` : ''}
   </div>`;
 }
 function dailyRows(g) {
@@ -525,11 +559,21 @@ function areaCard(g) {
     : 'Tap Edit and set your main money target (for example ₹5 Cr). Then add micro targets under it.';
   if (g.area === 'skill') intro = 'Add each skill you want to master. Set the hours you will give it, and log what you learnt every day.';
   const p = g.area === 'finance' ? pace(g) : null;
+  let plan = '';
+  if (g.area === 'finance' && g.target > 0) {
+    const left = Math.max(1, daysBetween(today(), g.end) + 1), remain = Math.max(0, g.target - g.current);
+    const planned = g.tracks.reduce((n, t) => n + (t.money || 0), 0);
+    plan = `<div class="plan"><b>Your plan in numbers</b>
+      <p>Still to earn: <b>${money(remain)}</b> in ${left} days. That is about <b>${money(remain / (left / 30))}</b> a month or <b>${money(remain / left)}</b> a day.</p>
+      <p class="${planned < g.target ? 'unset' : 'okline'}">${planned >= g.target ? 'Your micro targets cover the full target ✓'
+        : `Your micro targets add up to ${money(planned)}. ${money(g.target - planned)} of your target has no plan yet. Add more micro targets.`}</p></div>`;
+  }
   return `<article class="card goal area" id="area-${g.area}">
     <div class="sectionhead"><h3>${icon} ${esc(label)}</h3><button class="btn" data-editgoal="${esc(g.id)}">Edit</button></div>
     <p class="small muted">${esc(intro)}</p>
     ${g.area === 'finance' && g.target > 0 ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
     ${p ? `<p class="pace ${p.cls}">${esc(p.text)}</p>` : ''}
+    ${plan}
     ${g.why ? `<p class="small">${esc(g.why)}</p>` : ''}
     ${g.tracks.map(t => trackCard(g, t)).join('') || `<p class="empty">Nothing added yet.</p>`}
     <button class="slot" data-newtrack="${esc(g.id)}">＋ ${esc(addText)}</button>
@@ -764,30 +808,36 @@ function goalSheet(goal) {
 function trackSheet(g, track) {
   const first = kindsOf(g.area)[0][0];
   const t = track || { kind: first, title: '', detail: '', unit: KINDS[first][2], daily: '', target: '', money: '' };
-  const fin = g.area === 'finance';
+  const kinds = kindsOf(g.area);
   openSheet(`<form id="trackForm">${sheetHead(track ? 'Edit' : AREAS[g.area][2])}
-    <label>Type<select name="kind">${kindsOf(g.area).map(([k, v]) => `<option value="${k}" ${k === t.kind ? 'selected' : ''}>${v[0]} ${v[1]}</option>`).join('')}</select></label>
-    <label><span id="nameLabel">${esc(KINDS[t.kind].at(3))}</span><input name="title" required maxlength="80" value="${esc(t.title)}"></label>
-    <label>What exactly is the goal here?<textarea name="detail" rows="2" maxlength="300" placeholder="e.g. Read 10 pages every morning before work">${esc(t.detail)}</textarea></label>
-    <div class="row"><label>Unit<input name="unit" maxlength="12" value="${esc(t.unit)}" placeholder="pages, min, hours"></label>
-      <label>Daily goal<input name="daily" type="number" min="0" step="any" inputmode="decimal" value="${esc(t.daily || '')}" placeholder="10"></label></div>
-    <label>Total target (whole period)<input name="target" type="number" min="0" step="any" inputmode="decimal" value="${esc(t.target || '')}" placeholder="e.g. 300 pages, 3 projects, 100 hours"></label>
-    ${fin ? `<label>Money target for this (₹)<input name="money" type="number" min="0" step="any" inputmode="decimal" value="${esc(t.money || '')}" placeholder="e.g. 1500000"></label>` : ''}
+    ${kinds.length > 1 ? `<label>Type<select name="kind">${kinds.map(([k, v]) => `<option value="${k}" ${k === t.kind ? 'selected' : ''}>${v[0]} ${v[1]}</option>`).join('')}</select></label>` : `<input type="hidden" name="kind" value="${kinds[0][0]}">`}
+    <div id="kindFields"></div>
     <button class="btn primary wide">Save</button>
     ${track ? '<button type="button" class="btn danger wide" data-delete>Delete (and its history)</button>' : ''}</form>`);
   const form = $('#trackForm');
-  form.elements.kind.onchange = () => {
-    const k = KINDS[form.elements.kind.value];
-    $('#nameLabel').textContent = k[3];
-    if (!form.elements.unit.value || Object.values(KINDS).some(x => x[2] === form.elements.unit.value)) form.elements.unit.value = k[2];
+  const keep = {};
+  const draw = () => {
+    [...form.querySelectorAll('#kindFields [name]')].forEach(el => { keep[el.name] = el.value; });
+    const kind = form.elements.kind.value, f = FORM[kind], k = KINDS[kind];
+    const v = n => esc(keep[n] ?? (t.kind === kind ? t[n] || '' : ''));
+    $('#kindFields').innerHTML = `
+      <label>${esc(k[3])}<input name="title" required maxlength="80" value="${v('title')}" placeholder="${esc(f.title)}"></label>
+      <label>${esc(f.detail || 'What exactly is your goal here? (write it in your own words)')}<textarea name="detail" rows="2" maxlength="300">${v('detail')}</textarea></label>
+      ${f.unit ? `<label>Unit<input name="unit" maxlength="12" value="${v('unit')}" placeholder="pages, km, glasses"></label>` : `<input type="hidden" name="unit" value="${esc(k[2])}">`}
+      ${f.daily ? `<label>${esc(f.daily[0])}<input name="daily" type="number" min="0" step="any" inputmode="decimal" value="${v('daily')}" placeholder="${esc(f.daily[1])}"></label>` : ''}
+      ${f.target ? `<label>${esc(f.target[0])}<input name="target" type="number" min="0" step="any" inputmode="decimal" value="${v('target')}" placeholder="${esc(f.target[1])}"></label>` : ''}
+      ${f.money && g.area === 'finance' ? `<label>${esc(f.money[0])}<input name="money" type="number" min="0" step="any" inputmode="decimal" value="${v('money')}" placeholder="${esc(f.money[1])}"></label>` : ''}
+      ${f.deals ? `<p class="muted small">After saving, add each ${esc(f.deals.toLowerCase())} one by one with its own amount and status.</p>` : ''}`;
   };
+  draw();
+  form.elements.kind.onchange = draw;
   form.onsubmit = e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(form));
-    const v = { kind: f.kind, title: f.title.trim(), detail: f.detail.trim(), unit: f.unit.trim(), daily: Number(f.daily) || 0, target: Number(f.target) || 0, money: Number(f.money) || 0 };
+    const v = { kind: f.kind, title: f.title.trim(), detail: (f.detail || '').trim(), unit: (f.unit || '').trim(), daily: Number(f.daily) || 0, target: Number(f.target) || 0, money: Number(f.money) || 0 };
     if (!v.title) return;
     if (track) Object.assign(track, v);
-    else g.tracks.push({ id: uid(), logs: [], ...v });
+    else g.tracks.push({ id: uid(), logs: [], items: [], ...v });
     recount(g); save(); sheet.close(); render();
   };
   form.querySelector('[data-delete]')?.addEventListener('click', () => {
@@ -797,22 +847,46 @@ function trackSheet(g, track) {
   });
 }
 
+function dealSheet(g, t, deal) {
+  const label = FORM[t.kind].deals, d = deal || { name: '', amount: '', status: 'planned', note: '' };
+  openSheet(`<form id="dealForm">${sheetHead(deal ? 'Edit ' + esc(label.toLowerCase()) : 'New ' + esc(label.toLowerCase()))}
+    <label>${esc(label)} name<input name="name" required maxlength="80" value="${esc(d.name)}"></label>
+    <label>Deal value (₹)<input name="amount" type="number" min="0" step="any" inputmode="decimal" required value="${esc(d.amount)}"></label>
+    <label>Status<select name="status">${options(DEAL_STATUS, d.status)}</select></label>
+    <label>Notes (client, site, next step…)<textarea name="note" rows="3" maxlength="300">${esc(d.note)}</textarea></label>
+    <button class="btn primary wide">Save</button>
+    ${deal ? '<button type="button" class="btn danger wide" data-delete>Delete</button>' : ''}</form>`);
+  const form = $('#dealForm');
+  form.onsubmit = e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    const v = { name: f.name.trim(), amount: Number(f.amount) || 0, status: f.status, note: f.note.trim() };
+    if (!v.name) return;
+    if (deal) Object.assign(deal, v); else (t.items ||= []).push({ id: uid(), ...v });
+    recount(g); save(); sheet.close(); render();
+  };
+  form.querySelector('[data-delete]')?.addEventListener('click', () => {
+    t.items = t.items.filter(x => x !== deal);
+    recount(g); save(); sheet.close(); render();
+  });
+}
+
 function logSheet(g, t) {
-  const k = KINDS[t.kind] || KINDS.custom, fin = g.area === 'finance';
+  const k = KINDS[t.kind] || KINDS.custom, fin = g.area === 'finance', deals = isDeals(t);
   const mine = t.logs.find(l => l.d === selected);
   openSheet(`<form id="logForm">${sheetHead(esc(k[0] + ' ' + t.title))}
     ${t.detail ? `<p class="small muted">🎯 ${esc(t.detail)}</p>` : ''}
     <p class="small">${esc(fmt(selected, { weekday: 'long', day: 'numeric', month: 'long' }))}${t.daily > 0 ? ` · daily goal ${esc(val(t.daily, t.unit))}` : ''}</p>
-    <label>How much did you do${t.unit ? ' (' + esc(t.unit) + ')' : ''}?<input name="v" type="number" min="0" step="any" inputmode="decimal" required value="${esc(mine?.v ?? (t.daily || ''))}"></label>
-    ${fin ? `<label>Money received / earned today (₹)<input name="amt" type="number" min="0" step="any" inputmode="decimal" value="${esc(mine?.amt || '')}"></label>` : ''}
-    <label>${esc(k[4])}<textarea name="note" rows="4" maxlength="1000">${esc(mine?.note || '')}</textarea></label>
+    ${deals ? '' : `<label>How much did you do${t.unit ? ' (' + esc(t.unit) + ')' : ''}?<input name="v" type="number" min="0" step="any" inputmode="decimal" required value="${esc(mine?.v ?? (t.daily || ''))}"></label>`}
+    ${fin && !deals ? `<label>Money received / earned today (₹)<input name="amt" type="number" min="0" step="any" inputmode="decimal" value="${esc(mine?.amt || '')}"></label>` : ''}
+    <label>${deals ? 'Today’s update: ' : ''}${esc(k[4])}<textarea name="note" rows="4" maxlength="1000" ${deals ? 'required' : ''}>${esc(mine?.note || '')}</textarea></label>
     <button class="btn primary wide">Save today's log</button>
     ${mine ? '<button type="button" class="btn danger wide" data-delete>Remove this day’s log</button>' : ''}</form>`);
   const form = $('#logForm');
   form.onsubmit = e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(form));
-    const entry = { d: selected, v: Number(f.v) || 0, amt: Number(f.amt) || 0, note: f.note.trim() };
+    const entry = { d: selected, v: deals ? 1 : Number(f.v) || 0, amt: Number(f.amt) || 0, note: f.note.trim() };
     t.logs = t.logs.filter(l => l.d !== selected).concat(entry);
     recount(g); save(); sheet.close(); render();
     toast(t.daily > 0 && entry.v >= t.daily ? 'Daily goal done! 🎉' : 'Logged ✓');
@@ -886,6 +960,8 @@ function clean(d) {
     tracks: (Array.isArray(g.tracks) ? g.tracks : []).filter(t => t && typeof t.title === 'string').slice(0, 30).map(t => ({
       id: id(t.id), kind: KINDS[t.kind] ? t.kind : 'custom', title: str(t.title, 80), detail: str(t.detail, 300), unit: str(t.unit, 12),
       daily: Number(t.daily) || 0, target: Number(t.target) || 0, money: Number(t.money) || 0,
+      items: (Array.isArray(t.items) ? t.items : []).filter(x => x && typeof x.name === 'string').slice(0, 200).map(x => ({
+        id: id(x.id), name: str(x.name, 80), amount: Number(x.amount) || 0, status: DEAL_STATUS[x.status] ? x.status : 'planned', note: str(x.note, 300) })),
       logs: (Array.isArray(t.logs) ? t.logs : []).filter(l => l && date(l.d) && Number.isFinite(l.v)).slice(-1500)
         .map(l => ({ d: l.d, v: l.v, amt: Number(l.amt) || 0, note: str(l.note, 1000) }))
     })),
@@ -996,6 +1072,13 @@ document.addEventListener('click', async e => {
       toast(s.done === s.total ? 'All done for the day! 🎉' : 'Completed ✓');
     }
     save(); render();
+  }
+  else if (d.newdeal) { const [g, t] = findTrack(d.newdeal); dealSheet(g, t); }
+  else if (d.deal) { const [tid, did] = d.deal.split(':'), [g, t] = findTrack(tid); dealSheet(g, t, t.items.find(x => x.id === did)); }
+  else if (d.cycle) {
+    const [tid, did] = d.cycle.split(':'), [g, t] = findTrack(tid), x = t.items.find(i => i.id === did), order = Object.keys(DEAL_STATUS);
+    x.status = order[(order.indexOf(x.status) + 1) % order.length];
+    recount(g); save(); render(); toast(DEAL_STATUS[x.status]);
   }
   else if (d.newtrack) trackSheet(data.goals.find(g => g.id === d.newtrack));
   else if (d.edittrack) { const [g, t] = findTrack(d.edittrack); trackSheet(g, t); }

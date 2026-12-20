@@ -133,3 +133,10 @@ li[hidden] { display:none; }
 .area { border-width:2px; }
 .area h3 { font-size:1.1rem; }
 .section .pill { font-size:.8rem; font-weight:400; margin-left:6px; }
+.deals li { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line); }
+.deals .body span { font-weight:600; }
+.chip { flex:none; border:0; border-radius:14px; padding:5px 10px; font-size:.75rem; font-weight:600; color:#fff; min-width:96px; }
+.st-planned { background:#6b6a80; } .st-doing { background:#b45309; } .st-done { background:#0369a1; } .st-paid { background:var(--ok); }
+.slot.small { padding:8px; font-size:.9rem; margin:6px 0 0; }
+.plan { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:8px 0 12px; font-size:.88rem; }
+.plan p { margin-top:4px; } .okline { color:var(--ok); font-weight:600; }
