@@ -119,3 +119,13 @@ th, td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); 
 .chips { display:flex; gap:6px; flex-wrap:wrap; margin:-4px 0 12px; } .chips .btn { flex:1; min-height:36px; padding:6px 8px; font-size:.85rem; }
 #diarySearch { margin-bottom:10px; }
 li[hidden] { display:none; }
+
+/* Goal areas and micro targets */
+.areatag { display:inline-block; font-size:.75rem; background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:1px 10px; margin-bottom:6px; color:var(--muted); }
+.trackhead { margin:14px 0 6px; font-size:.95rem; }
+.track { border:1px solid var(--line); border-radius:14px; padding:10px 12px; margin-bottom:10px; background:var(--bg); }
+.track h4 { font-size:.98rem; overflow-wrap:anywhere; }
+.track .sectionhead { margin-bottom:4px; } .track .btn { min-height:36px; padding:5px 12px; }
+.track .history li { display:block; border-bottom:1px solid var(--line); padding:6px 0; } .track .history small { display:block; white-space:pre-wrap; }
+.goal .slot { margin:4px 0 12px; padding:10px; }
+.check.on { background:var(--ok); border-color:var(--ok); color:var(--card); }

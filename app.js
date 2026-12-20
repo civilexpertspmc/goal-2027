@@ -6,6 +6,27 @@ const CATS = {
   meditation: ['🧘', 'Meditation'], exercise: ['🏃', 'Exercise'], study: ['📚', 'Study'], other: ['✨', 'Other']
 };
 const GOAL_TYPES = { book: '📚', vehicle: '🚗', money: '💰', health: '💪', career: '💼', home: '🏠', other: '⭐' };
+const AREAS = {
+  personal: ['🌱', 'Personal development', 'Habit', 'Add a habit (exercise, diet, book, meditation…)'],
+  finance: ['💰', 'Finance', 'Micro target', 'Add a micro target (projects, clients, websites…)'],
+  skill: ['🧠', 'Skill development', 'Skill', 'Add a skill to master'],
+  other: ['⭐', 'Other', 'Target', 'Add a target']
+};
+// kind: [icon, label, default unit, name label, journal question, area]
+const KINDS = {
+  exercise: ['🏃', 'Exercise', 'min', 'Exercise name (e.g. Running, Gym)', 'How did the workout go? How do you feel?', 'personal'],
+  diet: ['🥗', 'Dieting', 'meals', 'Diet plan name (e.g. No sugar)', 'What did you eat? Did you follow the plan?', 'personal'],
+  book: ['📚', 'Book reading', 'pages', 'Book name', 'What did you learn from this book today?', 'personal'],
+  meditation: ['🧘', 'Meditation', 'min', 'Practice (e.g. Breath focus)', 'How was the session? What was your mind like?', 'personal'],
+  habit: ['✨', 'Other habit', '', 'Habit name', 'Remarks for today', 'personal'],
+  project: ['🏗️', 'Projects', 'projects', 'Project type (e.g. Construction projects)', 'Update: site status, payment, next step…', 'finance'],
+  client: ['🤝', 'Clients / deals', 'clients', 'What (e.g. DPC clients)', 'Update: who you met, result, next step…', 'finance'],
+  website: ['🌐', 'Websites / products', 'websites', 'What (e.g. Website building)', 'Update: progress, delivered, payment…', 'finance'],
+  income: ['💵', 'Other income', '', 'Income source', 'Remarks', 'finance'],
+  skill: ['🎯', 'Skill to master', 'hours', 'Skill (e.g. Communication)', 'What did you learn today? Remarks', 'skill'],
+  custom: ['⭐', 'Custom target', '', 'Target name', 'Remarks for today', 'other']
+};
+const kindsOf = area => Object.entries(KINDS).filter(([, k]) => k[5] === area || k[5] === 'other');
 const REPEATS = { none: 'Does not repeat', daily: 'Every day', weekdays: 'Monday to Friday', weekly: 'Every week' };
 const MOODS = ['😞', '😕', '😐', '🙂', '😄'];
 const THEMES = [
@@ -127,6 +148,7 @@ async function sync() {
 async function openData(email) {
   user = email;
   data = { ...blank(), ...(await Store.get('data:' + email)) };
+  data.goals.forEach(g => { g.tracks ||= []; });
   meta = Cloud.on ? { token: '', rev: 0, dirty: false, uploaded: [], ...(await Store.get('sync:' + email)) } : null;
 }
 
@@ -157,6 +179,7 @@ function streak() {
 function goalProgress(g) {
   if (g.achieved) return 100;
   if (g.target > 0) return Math.min(100, Math.round(g.current / g.target * 100));
+  if (g.tracks?.length) return Math.round(g.tracks.reduce((s, t) => s + trackPct(t), 0) / g.tracks.length);
   if (g.steps?.length) return Math.round(g.steps.filter(s => s.done).length / g.steps.length * 100);
   return Math.min(100, Math.max(0, Math.round(daysBetween(g.start, today()) / Math.max(1, daysBetween(g.start, g.end)) * 100)));
 }
@@ -172,13 +195,67 @@ function pace(g) {
     const expected = g.target * elapsed / total;
     ratio = g.current / expected;
     const need = (g.target - g.current) / Math.max(1, left + 1);
-    extra = g.current >= g.target ? ' · Target reached' : ` · Need about ${Math.round(need * 10) / 10} ${g.unit || ''}/day`;
+    extra = g.current >= g.target ? ' · Target reached' : ` · Need about ${val(Math.round(need * 10) / 10, g.unit)}/day`;
   } else if (g.steps?.length) {
     ratio = (g.steps.filter(s => s.done).length / g.steps.length) / (elapsed / total);
   } else return null;
   const text = ratio >= 0.95 ? 'On track' : ratio >= 0.6 ? 'Slightly behind' : 'Behind. Time to catch up';
   return { cls: ratio >= 0.95 ? 'ok' : ratio >= 0.6 ? 'some' : 'late', text: text + extra };
 }
+/* ---------- micro targets (tracks) ---------- */
+const money = n => {
+  n = Number(n) || 0;
+  const f = x => String(Math.round(x * 100) / 100);
+  return '₹' + (n >= 1e7 ? f(n / 1e7) + ' Cr' : n >= 1e5 ? f(n / 1e5) + ' L' : n.toLocaleString('en-IN'));
+};
+const val = (n, unit) => unit === '₹' ? money(n) : `${Math.round(n * 100) / 100}${unit ? ' ' + unit : ''}`;
+const sumV = (t, d) => t.logs.filter(l => !d || l.d === d).reduce((s, l) => s + l.v, 0);
+const sumAmt = t => t.logs.reduce((s, l) => s + (l.amt || 0), 0);
+function trackPct(t) {
+  if (t.target > 0) return Math.min(100, Math.round(sumV(t) / t.target * 100));
+  if (t.money > 0) return Math.min(100, Math.round(sumAmt(t) / t.money * 100));
+  return t.daily > 0 ? Math.min(100, Math.round(sumV(t, today()) / t.daily * 100)) : 0;
+}
+function trackStreak(t) {
+  const days = new Set(t.logs.map(l => l.d));
+  let n = 0, d = today();
+  if (!days.has(d)) d = addDays(d, -1);
+  while (days.has(d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+function recount(g) {
+  if (g.area === 'finance' && g.tracks.length) g.current = g.tracks.reduce((s, t) => s + sumAmt(t), 0);
+}
+const findTrack = id => {
+  for (const g of data.goals) { const t = g.tracks?.find(x => x.id === id); if (t) return [g, t]; }
+  return [];
+};
+function trackCard(g, t) {
+  const k = KINDS[t.kind] || KINDS.custom, pct = trackPct(t), tv = sumV(t, today());
+  const lines = [];
+  if (t.target > 0) lines.push(`${val(sumV(t), t.unit)} of ${val(t.target, t.unit)}`);
+  if (t.money > 0 || sumAmt(t)) lines.push(`Money: ${money(sumAmt(t))}${t.money > 0 ? ' of ' + money(t.money) : ''}`);
+  if (t.daily > 0) lines.push(`Today: ${val(tv, t.unit)} / ${val(t.daily, t.unit)} daily goal ${tv >= t.daily ? '✓' : ''}`);
+  const st = trackStreak(t);
+  return `<div class="track">
+    <div class="sectionhead"><h4>${k[0]} ${esc(t.title)}</h4>
+      <span class="row"><button class="btn primary" data-log="${esc(t.id)}">Log</button><button class="btn" data-edittrack="${esc(t.id)}" aria-label="Edit">✎</button></span></div>
+    ${t.detail ? `<p class="small muted">🎯 ${esc(t.detail)}</p>` : ''}
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <p class="small">${lines.map(esc).join(' · ') || 'Tap Log to record your first entry.'}${st ? ` · 🔥 ${st} day${st > 1 ? 's' : ''}` : ''}</p>
+    ${t.logs.length ? `<details><summary class="small">Journal & history (${t.logs.length})</summary><ul class="history">${[...t.logs].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20).map(l =>
+      `<li><div><b>${esc(fmt(l.d, { day: 'numeric', month: 'short' }))}</b> · ${esc(val(l.v, t.unit))}${l.amt ? ' · ' + money(l.amt) : ''}${l.note ? `<br><small class="muted">${esc(l.note)}</small>` : ''}</div></li>`).join('')}</ul></details>` : ''}
+  </div>`;
+}
+function dailyRows(g) {
+  return (g.tracks || []).map(t => {
+    const k = KINDS[t.kind] || KINDS.custom, tv = sumV(t, selected), ok = t.daily > 0 && tv >= t.daily;
+    return `<li class="item ${ok ? 'done' : ''}"><button class="check ${ok ? 'on' : ''}" data-log="${esc(t.id)}" aria-label="Log">${ok ? '✓' : '＋'}</button>
+      <button class="body" data-log="${esc(t.id)}"><span>${k[0]} ${esc(t.title)}</span>
+      <small>${t.daily > 0 ? `${esc(val(tv, t.unit))} / ${esc(val(t.daily, t.unit))} today` : tv ? esc(val(tv, t.unit)) + ' today' : 'Tap to log'}</small></button></li>`;
+  }).join('');
+}
+
 const activeGoals = () => data.goals.filter(g => !g.achieved);
 
 /* ---------- login ---------- */
@@ -362,7 +439,7 @@ function viewToday() {
     ${goals.map((g, n) => `
       <article class="card goalday">
         <h3>${n + 1}. ${GOAL_TYPES[g.type] || '⭐'} ${esc(g.title)}</h3>
-        <ul>${items.filter(i => i.goalId === g.id).map(itemRow).join('')}</ul>
+        <ul>${dailyRows(g)}${items.filter(i => i.goalId === g.id).map(itemRow).join('')}</ul>
         <form class="quick" data-quick="${esc(g.id)}">
           <input name="title" maxlength="120" placeholder="Add an action for ${selected === today() ? 'today' : 'this day'}" required>
           <button class="btn">Add</button>
@@ -398,18 +475,21 @@ function goalCard(g) {
   const left = daysBetween(today(), g.end);
   const when = g.achieved ? 'Achieved 🎉' : left < 0 ? 'Time is over' : left === 0 ? 'Last day' : `${left} days left`;
   return `<article class="card goal">
-    <div class="sectionhead"><h3>${GOAL_TYPES[g.type] || '⭐'} ${esc(g.title)}</h3><button class="btn" data-editgoal="${esc(g.id)}">Edit</button></div>
+    <div class="sectionhead"><h3>${AREAS[g.area]?.[0] || GOAL_TYPES[g.type] || '⭐'} ${esc(g.title)}</h3><button class="btn" data-editgoal="${esc(g.id)}">Edit</button></div>
+    ${AREAS[g.area] ? `<p class="areatag">${esc(AREAS[g.area][1])}</p>` : ''}
     <p class="muted small">${esc(fmt(g.start, { day: 'numeric', month: 'short', year: 'numeric' }))} → ${esc(fmt(g.end, { day: 'numeric', month: 'short', year: 'numeric' }))} · ${when}</p>
     ${g.why ? `<p>${esc(g.why)}</p>` : ''}
     ${g.images.length ? `<div class="photos">${g.images.map((src, i) => `<img src="${esc(src)}" alt="Goal picture ${i + 1}" data-zoom>`).join('')}</div>` : ''}
     <div class="bar"><i style="width:${pct}%"></i></div>
-    <p class="small">${g.target > 0 ? `${esc(g.current)} / ${esc(g.target)} ${esc(g.unit)} (${pct}%)` : g.achieved ? '100%' : g.steps?.length ? `${pct}% of steps done` : `${pct}% of time used`}</p>
+    <p class="small">${g.target > 0 ? `${esc(val(g.current, g.unit))} / ${esc(val(g.target, g.unit))} (${pct}%)` : g.achieved ? '100%' : g.steps?.length ? `${pct}% of steps done` : `${pct}% of time used`}</p>
     ${pace(g) ? `<p class="pace ${pace(g).cls}">${esc(pace(g).text)}</p>` : ''}
     ${g.steps?.length ? `<ul class="steps">${g.steps.map((s, n) => `<li><button class="check sm ${s.done ? 'on' : ''}" data-step="${esc(g.id)}:${n}" aria-label="Toggle step">${s.done ? '✓' : ''}</button><span class="${s.done ? 'struck' : ''}">${esc(s.t)}</span></li>`).join('')}</ul>` : ''}
     ${Object.keys(g.log || {}).length ? `<details><summary class="small">Progress history</summary><ul class="history">${Object.entries(g.log).sort().reverse().slice(0, 15).map(([d, v]) =>
       `<li><span>${esc(fmt(d, { day: 'numeric', month: 'short' }))}</span><b>${esc(v)} ${esc(g.unit)}</b></li>`).join('')}</ul></details>` : ''}
+    ${AREAS[g.area] ? `<h4 class="trackhead">${esc(AREAS[g.area][2])}s (${g.tracks.length})</h4>${g.tracks.map(t => trackCard(g, t)).join('')}
+      <button class="slot" data-newtrack="${esc(g.id)}">＋ ${esc(AREAS[g.area][3])}</button>` : ''}
     <div class="row">
-      ${g.target > 0 && !g.achieved ? `<button class="btn" data-bump="${esc(g.id)}:1">＋1</button><button class="btn" data-progress="${esc(g.id)}">Update progress</button>` : ''}
+      ${g.target > 0 && !g.achieved && !g.tracks?.length ? `<button class="btn" data-bump="${esc(g.id)}:1">＋1</button><button class="btn" data-progress="${esc(g.id)}">Update progress</button>` : ''}
       <button class="btn ${g.achieved ? '' : 'primary'}" data-achieve="${esc(g.id)}">${g.achieved ? 'Reopen' : 'Mark achieved'}</button>
     </div></article>`;
 }
@@ -560,11 +640,13 @@ function shrink(file) {
 
 function goalSheet(goal) {
   if (!goal && activeGoals().length >= MAX_GOALS) return toast(`You can run up to ${MAX_GOALS} goals at a time.`);
-  const g = goal || { title: '', type: 'other', why: '', target: '', current: 0, unit: '', start: today(), end: addDays(today(), 89), images: [] };
+  const g = goal || { title: '', type: 'other', area: '', tracks: [], why: '', target: '', current: 0, unit: '', start: today(), end: addDays(today(), 89), images: [] };
   let images = [...g.images];
   const days = daysBetween(g.start, g.end) + 1;
   openSheet(`<form id="goalForm">${sheetHead(goal ? 'Edit goal' : 'New goal')}
     <label>My goal<input name="title" required maxlength="100" placeholder="e.g. Complete this book" value="${esc(g.title)}"></label>
+    <label>Goal area<select name="area"><option value="">Simple goal (no micro targets)</option>${options(AREAS, g.area, v => v[0] + ' ' + v[1])}</select></label>
+    <p class="muted small">Personal development: exercise, diet, books, meditation. Finance: money target with projects and clients. Skill development: master a skill. After saving you add micro targets inside the goal.</p>
     <label>Kind<select name="type">${options(GOAL_TYPES, g.type, v => v)}</select></label>
     <label>Why does it matter?<textarea name="why" rows="2" maxlength="500">${esc(g.why)}</textarea></label>
     <div class="row"><label>Target number<input name="target" type="number" min="0" step="any" inputmode="decimal" placeholder="300" value="${esc(g.target || '')}"></label>
@@ -608,13 +690,15 @@ function goalSheet(goal) {
     const f = Object.fromEntries(new FormData(form));
     if (!f.title.trim()) return;
     const v = {
-      title: f.title.trim(), type: f.type, why: f.why.trim(), unit: f.unit.trim(), target: Number(f.target) || 0,
+      title: f.title.trim(), type: f.type, area: f.area, tracks: goal?.tracks || [], why: f.why.trim(), unit: f.unit.trim(), target: Number(f.target) || 0,
       start: f.start, end: addDays(f.start, Number(f.days) - 1), images,
       steps: f.steps.split('\n').map(t => t.trim()).filter(Boolean).slice(0, 15)
         .map(t => ({ t: t.slice(0, 80), done: !!goal?.steps?.find(s => s.t === t.slice(0, 80))?.done }))
     };
+    if (v.area === 'finance' && !v.unit) v.unit = '₹';
     if (goal) {
       Object.assign(goal, v);
+      recount(goal);
       data.items.filter(i => i.goalId === goal.id && i.repeat !== 'none').forEach(i => { i.until = goal.end; });
     } else data.goals.push({ id: uid(), current: 0, achieved: false, ...v });
     save(); sheet.close(); render();
@@ -624,6 +708,68 @@ function goalSheet(goal) {
     data.goals = data.goals.filter(x => x !== goal);
     data.items = data.items.filter(i => i.goalId !== goal.id);
     save(); sheet.close(); render();
+  });
+}
+
+function trackSheet(g, track) {
+  const first = kindsOf(g.area)[0][0];
+  const t = track || { kind: first, title: '', detail: '', unit: KINDS[first][2], daily: '', target: '', money: '' };
+  const fin = g.area === 'finance';
+  openSheet(`<form id="trackForm">${sheetHead(track ? 'Edit' : AREAS[g.area][2])}
+    <label>Type<select name="kind">${kindsOf(g.area).map(([k, v]) => `<option value="${k}" ${k === t.kind ? 'selected' : ''}>${v[0]} ${v[1]}</option>`).join('')}</select></label>
+    <label><span id="nameLabel">${esc(KINDS[t.kind].at(3))}</span><input name="title" required maxlength="80" value="${esc(t.title)}"></label>
+    <label>What exactly is the goal here?<textarea name="detail" rows="2" maxlength="300" placeholder="e.g. Read 10 pages every morning before work">${esc(t.detail)}</textarea></label>
+    <div class="row"><label>Unit<input name="unit" maxlength="12" value="${esc(t.unit)}" placeholder="pages, min, hours"></label>
+      <label>Daily goal<input name="daily" type="number" min="0" step="any" inputmode="decimal" value="${esc(t.daily || '')}" placeholder="10"></label></div>
+    <label>Total target (whole period)<input name="target" type="number" min="0" step="any" inputmode="decimal" value="${esc(t.target || '')}" placeholder="e.g. 300 pages, 3 projects, 100 hours"></label>
+    ${fin ? `<label>Money target for this (₹)<input name="money" type="number" min="0" step="any" inputmode="decimal" value="${esc(t.money || '')}" placeholder="e.g. 1500000"></label>` : ''}
+    <button class="btn primary wide">Save</button>
+    ${track ? '<button type="button" class="btn danger wide" data-delete>Delete (and its history)</button>' : ''}</form>`);
+  const form = $('#trackForm');
+  form.elements.kind.onchange = () => {
+    const k = KINDS[form.elements.kind.value];
+    $('#nameLabel').textContent = k[3];
+    if (!form.elements.unit.value || Object.values(KINDS).some(x => x[2] === form.elements.unit.value)) form.elements.unit.value = k[2];
+  };
+  form.onsubmit = e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    const v = { kind: f.kind, title: f.title.trim(), detail: f.detail.trim(), unit: f.unit.trim(), daily: Number(f.daily) || 0, target: Number(f.target) || 0, money: Number(f.money) || 0 };
+    if (!v.title) return;
+    if (track) Object.assign(track, v);
+    else g.tracks.push({ id: uid(), logs: [], ...v });
+    recount(g); save(); sheet.close(); render();
+  };
+  form.querySelector('[data-delete]')?.addEventListener('click', () => {
+    if (!confirm('Delete this and all its logged history?')) return;
+    g.tracks = g.tracks.filter(x => x !== track);
+    recount(g); save(); sheet.close(); render();
+  });
+}
+
+function logSheet(g, t) {
+  const k = KINDS[t.kind] || KINDS.custom, fin = g.area === 'finance';
+  const mine = t.logs.find(l => l.d === selected);
+  openSheet(`<form id="logForm">${sheetHead(esc(k[0] + ' ' + t.title))}
+    ${t.detail ? `<p class="small muted">🎯 ${esc(t.detail)}</p>` : ''}
+    <p class="small">${esc(fmt(selected, { weekday: 'long', day: 'numeric', month: 'long' }))}${t.daily > 0 ? ` · daily goal ${esc(val(t.daily, t.unit))}` : ''}</p>
+    <label>How much did you do${t.unit ? ' (' + esc(t.unit) + ')' : ''}?<input name="v" type="number" min="0" step="any" inputmode="decimal" required value="${esc(mine?.v ?? (t.daily || ''))}"></label>
+    ${fin ? `<label>Money received / earned today (₹)<input name="amt" type="number" min="0" step="any" inputmode="decimal" value="${esc(mine?.amt || '')}"></label>` : ''}
+    <label>${esc(k[4])}<textarea name="note" rows="4" maxlength="1000">${esc(mine?.note || '')}</textarea></label>
+    <button class="btn primary wide">Save today's log</button>
+    ${mine ? '<button type="button" class="btn danger wide" data-delete>Remove this day’s log</button>' : ''}</form>`);
+  const form = $('#logForm');
+  form.onsubmit = e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    const entry = { d: selected, v: Number(f.v) || 0, amt: Number(f.amt) || 0, note: f.note.trim() };
+    t.logs = t.logs.filter(l => l.d !== selected).concat(entry);
+    recount(g); save(); sheet.close(); render();
+    toast(t.daily > 0 && entry.v >= t.daily ? 'Daily goal done! 🎉' : 'Logged ✓');
+  };
+  form.querySelector('[data-delete]')?.addEventListener('click', () => {
+    t.logs = t.logs.filter(l => l.d !== selected);
+    recount(g); save(); sheet.close(); render();
   });
 }
 
@@ -686,6 +832,13 @@ function clean(d) {
     start: g.start, end: g.end,
     log: Object.fromEntries(Object.entries(g.log || {}).filter(([k, v]) => date(k) && Number.isFinite(v))),
     images: (Array.isArray(g.images) ? g.images : []).filter(s => typeof s === 'string' && s.startsWith('data:image/')).slice(0, 6),
+    area: AREAS[g.area] ? g.area : '',
+    tracks: (Array.isArray(g.tracks) ? g.tracks : []).filter(t => t && typeof t.title === 'string').slice(0, 30).map(t => ({
+      id: id(t.id), kind: KINDS[t.kind] ? t.kind : 'custom', title: str(t.title, 80), detail: str(t.detail, 300), unit: str(t.unit, 12),
+      daily: Number(t.daily) || 0, target: Number(t.target) || 0, money: Number(t.money) || 0,
+      logs: (Array.isArray(t.logs) ? t.logs : []).filter(l => l && date(l.d) && Number.isFinite(l.v)).slice(-1500)
+        .map(l => ({ d: l.d, v: l.v, amt: Number(l.amt) || 0, note: str(l.note, 1000) }))
+    })),
     steps: (Array.isArray(g.steps) ? g.steps : []).filter(s => s && typeof s.t === 'string').slice(0, 15).map(s => ({ t: str(s.t, 80), done: !!s.done }))
   }));
   out.items = (Array.isArray(d.items) ? d.items : []).filter(i => i && date(i.date)).map(i => ({
@@ -794,6 +947,9 @@ document.addEventListener('click', async e => {
     }
     save(); render();
   }
+  else if (d.newtrack) trackSheet(data.goals.find(g => g.id === d.newtrack));
+  else if (d.edittrack) { const [g, t] = findTrack(d.edittrack); trackSheet(g, t); }
+  else if (d.log) { const [g, t] = findTrack(d.log); logSheet(g, t); }
   else if (d.step) {
     const [id, n] = d.step.split(':'), g = data.goals.find(x => x.id === id);
     g.steps[n].done = !g.steps[n].done;
