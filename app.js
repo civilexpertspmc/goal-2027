@@ -432,7 +432,9 @@ function viewToday() {
   const [autoTheme, color] = THEMES[parse(selected).getDay()];
   const s = score(selected), pct = s.total ? Math.round(s.done / s.total * 100) : 0;
   const items = itemsOn(selected);
-  const goals = activeGoals().filter(g => g.start <= selected && selected <= g.end);
+  const rank = g => (g.area ? AREA_ORDER.indexOf(g.area) : 9);
+  const goals = activeGoals().filter(g => g.start <= selected && selected <= g.end && (!g.area || g.tracks.length))
+    .sort((a, b) => rank(a) - rank(b));
   const goalIds = new Set(goals.map(g => g.id));
   const others = items.filter(i => !goalIds.has(i.goalId));
   const free = MAX_GOALS - plainGoals().length;
@@ -455,14 +457,14 @@ function viewToday() {
     ${selected === today() && missedYesterday().length ? `<div class="card missed"><h3>↩️ Not finished yesterday</h3><ul>${missedYesterday().map(i =>
       `<li><span>${esc(i.title)}</span><button class="btn" data-carry="${esc(i.id)}">Move to today</button></li>`).join('')}</ul></div>` : ''}
     <h2 class="section">🎯 Today's goals & actions</h2>
-    ${goals.map((g, n) => `
+    ${goals.map(g => `
       <article class="card goalday">
-        <h3>${n + 1}. ${GOAL_TYPES[g.type] || '⭐'} ${esc(g.title)}</h3>
+        <h3>${AREAS[g.area]?.[0] || GOAL_TYPES[g.type] || '⭐'} ${esc(g.title)}</h3>
         <ul>${dailyRows(g)}${items.filter(i => i.goalId === g.id).map(itemRow).join('')}</ul>
-        <form class="quick" data-quick="${esc(g.id)}">
+        ${g.area ? '' : `<form class="quick" data-quick="${esc(g.id)}">
           <input name="title" maxlength="120" placeholder="Add an action for ${selected === today() ? 'today' : 'this day'}" required>
           <button class="btn">Add</button>
-        </form>
+        </form>`}
       </article>`).join('')}
     ${free > 0 ? `<button class="slot" data-newgoal>＋ Add a goal (${free} of ${MAX_GOALS} free)</button>`
       : goals.length ? '' : '<p class="empty">No goals are running on this date.</p>'}
