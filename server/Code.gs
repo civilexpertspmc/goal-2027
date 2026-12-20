@@ -12,6 +12,7 @@ const MAX_MAILS_PER_DAY = 60;
 function setup() {
   sheet_();
   root_();
+  logsBook_();
   MailApp.getRemainingDailyQuota();
   Logger.log('Ready. Now deploy as a Web app.');
 }
@@ -116,6 +117,7 @@ const ACTIONS = {
     user.rev = rev + 1;
     user.updated = new Date().toISOString();
     write_(user);
+    try { logRows_(user.email, req.doc); } catch (err) { console.error('log sheet: ' + err); }
     return { rev: rev + 1 };
   },
 
@@ -151,6 +153,11 @@ const ACTIONS = {
     const user = auth_(req);
     checkPin_(user, pin_(req.pin));
     DriveApp.getFolderById(user.folderId).setTrashed(true);
+    try {
+      const tab = logsBook_().getSheetByName(user.email);
+      if (tab && logsBook_().getSheets().length > 1) logsBook_().deleteSheet(tab);
+      else if (tab) tab.clear();
+    } catch (err) { console.error('log sheet: ' + err); }
     sheet_().deleteRow(user.row);
     return {};
   }
@@ -280,4 +287,40 @@ function write_(user) {
   if (!user.row) user.row = sheet.getLastRow() + 1;
   sheet.getRange(user.row, 1, 1, COLS.length).setNumberFormat('@')
     .setValues([COLS.map(function (name) { return String(user[name]); })]);
+}
+
+/* ---------- readable log sheet: one tab per user, one row per daily log ---------- */
+const LOG_HEAD = ['Date', 'Area', 'Goal', 'Micro target', 'Type', 'Amount', 'Unit', 'Money (Rs)', 'Note'];
+function logsBook_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('logsId');
+  if (id) return SpreadsheetApp.openById(id);
+  const book = SpreadsheetApp.create('goal-2027 logs');
+  props.setProperty('logsId', book.getId());
+  return book;
+}
+function logRows_(email, doc) {
+  const rows = [];
+  (doc.goals || []).forEach(function (g) {
+    (g.tracks || []).forEach(function (t) {
+      (t.logs || []).forEach(function (l) {
+        rows.push([String(l.d), String(g.area || ''), String(g.title || ''), String(t.title || ''), String(t.kind || ''),
+          String(l.v), String(t.unit || ''), String(l.amt || 0), String(l.note || '')]);
+      });
+    });
+  });
+  rows.sort(function (a, b) { return a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0; });
+  const book = logsBook_();
+  let tab = book.getSheetByName(email);
+  if (!tab) {
+    tab = book.insertSheet(email);
+    const first = book.getSheets()[0];
+    if (first.getName() !== email && first.getLastRow() === 0 && book.getSheets().length > 1) book.deleteSheet(first);
+  }
+  tab.clear();
+  const all = [LOG_HEAD].concat(rows);
+  // Text format, so a note that starts with "=" is stored as text and never runs as a formula.
+  tab.getRange(1, 1, all.length, LOG_HEAD.length).setNumberFormat('@').setValues(all);
+  tab.setFrozenRows(1);
+  tab.getRange(1, 1, 1, LOG_HEAD.length).setFontWeight('bold');
 }

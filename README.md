@@ -27,6 +27,8 @@ Goals, daily planner and private introspection diary, as an installable phone ap
 
 New users then verify their email with a 6-digit code, and their data syncs between phones.
 
+Every sync also writes each user's micro-target logs (date, goal, micro target, amount, money, note) to a Google Sheet named **goal-2027 logs**, one tab per user, so you can filter and chart them. After updating `Code.gs`, run `setup` once more and use **Manage deployments → Edit → New version**.
+
 ## Privacy
 Without the backend, data stays on the phone and is never uploaded; download backups regularly.
 With the backend, data is stored in the deployer's Google Drive. **The owner of that Google account can
