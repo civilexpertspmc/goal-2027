@@ -587,6 +587,9 @@ function viewSettings() {
     <div class="card"><h3>Install on your phone</h3>
       <p class="small"><b>Android (Chrome):</b> menu ⋮ → “Add to Home screen” → Install.<br><b>iPhone (Safari):</b> Share → “Add to Home Screen”.</p>
       ${installButton()}</div>
+    <div class="card"><h3>Start fresh</h3>
+      <p class="small">Clears all goals, plans, micro targets and diary entries, and sets up the three main goal sections again from today. You stay logged in, and the cloud copy is replaced too.</p>
+      <button class="btn danger wide" data-act="fresh">🧹 Clear all data and start from today</button></div>
     <div class="card"><button class="btn danger wide" data-act="erase">Delete my account and data</button></div>`;
 }
 
@@ -1028,6 +1031,17 @@ document.addEventListener('click', async e => {
     g.achieved = !g.achieved;
     if (g.achieved) toast('Congratulations! 🏆');
     save(); render();
+  }
+  else if (d.act === 'fresh') {
+    if (!confirm('Clear ALL goals, plans, micro targets and diary entries and start fresh from today?\n\nThis cannot be undone. Download a backup first if unsure.')) return;
+    if (!confirm('Last check: really erase everything and start again?')) return;
+    data = { ...blank(), name: data.name };
+    ensureAreas();
+    selected = today();
+    await save();
+    location.hash = '#goals';
+    render();
+    toast('Fresh start. Set your goals! 🎯');
   }
   else if (d.act === 'lock') lock();
   else if (d.act === 'pin') pinSheet();
